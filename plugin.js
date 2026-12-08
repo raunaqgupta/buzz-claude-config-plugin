@@ -76,7 +76,34 @@ function dirname(path) {
   return path.replace(/\/[^/]*\/?$/, "") || "/";
 }
 
-/** Gathers every item. `host` is ctx.host. */
+/** File listing that works on every host: Buzz 1.0.12+ has listFiles,
+ * listEntries, readLink and stat; older hosts only readFile, so those run
+ * through the manifest's `fs` shell command instead. */
+function fsHost(host) {
+  const sh = async (...parts) => {
+    const out = await host.runCommand("fs", parts.join("\x1f") + "\n");
+    if (out == null) throw new Error("Listing failed");
+    return out.split("\n").filter(Boolean);
+  };
+  return {
+    resolveDirectory: (p, o) => host.resolveDirectory(p, o),
+    readFile: (p) => host.readFile(p),
+    listFiles: host.listFiles
+      ? (dir, o) => host.listFiles(dir, o)
+      : async (dir, { suffix }) => (await sh("files", suffix, dir)).map((path) => ({ path })),
+    listEntries: host.listEntries ? (dir) => host.listEntries(dir) : async (dir) => (await sh("entries", dir)).sort(),
+    readLink: host.readLink ? (p) => host.readLink(p) : async (p) => (await sh("link", p))[0] || null,
+    stat: host.stat
+      ? (p) => host.stat(p)
+      : async (p) => {
+          if ((await sh("exists", p))[0] !== "yes") throw new Error("No such file");
+          return {};
+        },
+    native: !!host.listFiles,
+  };
+}
+
+/** Gathers every item. `host` is fsHost(ctx.host). */
 async function scan(host) {
   const home = await host.resolveDirectory("~", { create: false });
   const claude = home + "/.claude";
@@ -190,8 +217,9 @@ async function scan(host) {
         skillFiles.push({ path: p, root: r });
       }
   }
-  // Linked skill folders in ~/.claude/skills (listFiles skips links).
-  try {
+  // Linked skill folders in ~/.claude/skills (listFiles skips links; the
+  // shell fallback follows them already).
+  if (host.native) try {
     for (const n of await host.listEntries(claude + "/skills")) {
       const link = await host.readLink(claude + "/skills/" + n).catch(() => null);
       if (!link) continue;
@@ -358,7 +386,7 @@ export function apply(ctx) {
   const React = ctx.react;
   const h = React.createElement;
   const { useState, useEffect, useMemo, useCallback } = React;
-  const host = ctx.host;
+  const host = fsHost(ctx.host);
   const Markdown = ctx.conversation.ui && ctx.conversation.ui.Markdown;
 
   const tilde = (home, p) => (home && p && p.startsWith(home) ? "~" + p.slice(home.length) : p);
