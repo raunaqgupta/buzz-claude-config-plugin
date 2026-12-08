@@ -1,0 +1,24 @@
+{
+  "id": "raunaq.claude-config",
+  "name": "Claude config",
+  "apiVersion": 1,
+  "description": "A page that lists the skills, hooks, agents, commands, MCP servers, plugins, instructions and settings Claude Code uses on this computer, and shows each file.",
+  "discovery": {
+    "category": "productivity"
+  },
+  "host": {
+    "files": true,
+    "commands": [
+      {
+        "id": "fs",
+        "program": "sh",
+        "args": [
+          "-c",
+          "IFS=\"$(printf '\\037')\" read -r mode a b\ncase \"$mode\" in\n  files) [ -d \"$b\" ] && find -L \"$b\" \\( -name node_modules -o -name .git -o -name .trash \\) -prune -o -type f -name \"*$a\" -print 2>/dev/null ;;\n  entries) [ -d \"$a\" ] && ls -1A \"$a\" 2>/dev/null ;;\n  link) [ -L \"$a\" ] && readlink \"$a\" ;;\n  exists) [ -e \"$a\" ] && echo yes ;;\nesac\nexit 0"
+        ],
+        "maxOutputBytes": 1048576,
+        "maxInputBytes": 8192
+      }
+    ]
+  }
+}
