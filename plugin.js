@@ -720,21 +720,21 @@ export function apply(ctx) {
     const busy = s.data.status === "loading" || s.data.status === "refreshing";
 
     let body;
-    if (s.data.status === "loading" || s.data.status === "idle") body = h("p", { style: { ...muted, padding: "8px 12px" } }, "Reading ~/.claude…");
-    else if (s.data.status === "error") body = h("p", { style: { ...muted, padding: "8px 12px" } }, "Couldn't read Claude's files: " + s.data.error);
+    if (s.data.status === "loading" || s.data.status === "idle") body = h("p", { style: { ...muted, padding: "8px" } }, "Reading ~/.claude…");
+    else if (s.data.status === "error") body = h("p", { style: { ...muted, padding: "8px" } }, "Couldn't read Claude's files: " + s.data.error);
     else {
       const visible = sections.filter((sec) => sec.items.length > 0 || (!searching && !s.source));
       body =
         visible.length === 0
-          ? h("p", { style: { ...muted, padding: "8px 12px" } }, "Nothing matches.")
-          : visible.map((sec) => {
+          ? h("p", { style: { ...muted, padding: "8px" } }, "Nothing matches.")
+          : visible.map((sec, i) => {
               const open = searching || !s.collapsed[sec.id];
               return h(
                 "section",
-                { key: sec.id, className: "navigation-section", "data-buzz-ui": "" },
+                { key: sec.id, className: "navigation-section", "data-buzz-ui": "", style: { marginTop: i ? 12 : 0 } },
                 h(
                   "div",
-                  { className: "navigation-section-heading", "data-disclosure": "" },
+                  { className: "navigation-section-heading", style: { minHeight: 28, padding: "0 6px 0 8px" } },
                   h(
                     "div",
                     { className: "navigation-section-heading-label" },
@@ -772,7 +772,7 @@ export function apply(ctx) {
                     "div",
                     { className: "navigation-section-rows" },
                     sec.items.length === 0
-                      ? h("p", { style: { ...muted, padding: "2px 12px" } }, "None found.")
+                      ? h("p", { style: { ...muted, padding: "2px 8px 4px" } }, "None found.")
                       : sec.items.map((it) => h(NavRow, { key: it.id, item: it, selected: it.id === s.selected })),
                   ),
               );
@@ -795,7 +795,7 @@ export function apply(ctx) {
           display: "flex",
           flexDirection: "column",
           overflow: "hidden",
-          paddingInline: "var(--space-1h, 6px)",
+          paddingInline: "var(--space-2, 8px)",
           boxSizing: "border-box",
         },
       },
@@ -804,10 +804,10 @@ export function apply(ctx) {
         { className: "buzz-sidebar-navigation" },
         h(
           "div",
-          { style: { flex: "none", display: "grid", gap: 8, padding: "var(--space-3, 12px) 0 var(--space-2, 8px)" } },
+          { style: { flex: "none", display: "grid", gap: 8, padding: "var(--space-3, 12px) 0" } },
           h(
             "div",
-            { style: { display: "flex", alignItems: "center", gap: 4, padding: "0 4px 0 8px" } },
+            { style: { display: "flex", alignItems: "center", gap: 4, padding: "0 0 0 8px" } },
             h("h2", { style: { margin: 0, flex: 1, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" } }, "Claude config"),
             h(
               "button",
@@ -836,7 +836,7 @@ export function apply(ctx) {
           ),
           h(
             "div",
-            { style: { display: "grid", gap: 6, padding: "0 4px" } },
+            { style: { display: "grid", gap: 6 } },
             h("input", {
               type: "search",
               value: s.query,
@@ -867,7 +867,7 @@ export function apply(ctx) {
               minHeight: 0,
               overflowY: "auto",
               scrollbarWidth: "thin",
-              paddingBlock: "var(--space-2, 8px) var(--space-6, 24px)",
+              paddingBlock: "var(--space-1, 4px) var(--space-6, 24px)",
               display: "flex",
               flexDirection: "column",
             },
