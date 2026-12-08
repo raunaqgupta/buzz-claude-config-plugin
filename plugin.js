@@ -801,6 +801,7 @@ export function apply(ctx) {
     id: "main",
     title: "Claude config",
     primary: true,
+    placement: "dock",
     icon: ICON,
     component: Page,
   });
