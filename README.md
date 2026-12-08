@@ -3,7 +3,7 @@
 A **Claude config** page in Buzz's apps list that shows what Claude Code loads on this
 computer, and lets you read each file. It's read-only.
 
-| Tab | What it lists | Where it looks |
+| Section | What it lists | Where it looks |
 | --- | --- | --- |
 | Skills | every `SKILL.md`, with its name and description | `~/.claude/skills` (folders, linked folders and claude.ai synced skills), each plugin's `skills/` and the skill paths its `plugin.json` names |
 | Hooks | one row per hook command, by event and matcher | `hooks` in `~/.claude/settings.json` and `settings.local.json`, each plugin's `hooks/hooks.json` |
@@ -14,7 +14,7 @@ computer, and lets you read each file. It's read-only.
 | Instructions | `CLAUDE.md`, output styles and rules | `~/.claude` |
 | Settings | settings, keybindings and plugin catalogs | `~/.claude` |
 
-- Pick a tab, filter by source (you, or a plugin), or search across every tab at once.
+- The page fills Buzz's left sidebar the way Messages does: one collapsible section per kind, one row per item. Filter by source (you, or a plugin), or search across every section at once.
 - Pick an item to read its file: Markdown is rendered with its frontmatter shown as fields,
   JSON is pretty-printed, scripts are shown as code. A skill or plugin also lists the other
   files in its folder, so you can open its scripts and references.
