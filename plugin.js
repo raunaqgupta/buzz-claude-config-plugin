@@ -385,7 +385,7 @@ function counts(plugin, items) {
 export function apply(ctx) {
   const React = ctx.react;
   const h = React.createElement;
-  const { useState, useEffect, useMemo, useCallback } = React;
+  const { useState, useEffect, useMemo } = React;
   const host = fsHost(ctx.host);
   const Markdown = ctx.conversation.ui && ctx.conversation.ui.Markdown;
 
@@ -594,6 +594,290 @@ export function apply(ctx) {
     );
   }
 
+  // One store shared by the sidebar and the page, so picking a row in the
+  // sidebar opens it in the page. It lives for this revision of the plugin.
+  let state = { data: { status: "idle" }, query: "", source: "", selected: null, collapsed: {} };
+  const listeners = new Set();
+  const getState = () => state;
+  const subscribe = (fn) => {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  };
+  const update = (patch) => {
+    state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
+    for (const fn of listeners) fn();
+  };
+  const useStore = () => React.useSyncExternalStore(subscribe, getState);
+  let loading = false;
+  const load = () => {
+    if (loading) return;
+    loading = true;
+    update((s) => ({ data: { ...s.data, status: s.data.items ? "refreshing" : "loading" } }));
+    scan(host)
+      .then((r) => update({ data: { status: "ready", ...r } }))
+      .catch((e) => update({ data: { status: "error", error: String(e && e.message ? e.message : e) } }))
+      .finally(() => {
+        loading = false;
+      });
+  };
+  const useLoaded = () => {
+    const s = useStore();
+    useEffect(() => {
+      if (state.data.status === "idle") load();
+    }, []);
+    return s;
+  };
+
+  const userFirst = (a, b) => (a.startsWith("User") ? -1 : b.startsWith("User") ? 1 : a.localeCompare(b));
+
+  /** The items each kind shows, after the search and source filter. */
+  function useSections(s) {
+    const items = s.data.items || [];
+    const q = s.query.trim().toLowerCase();
+    return useMemo(() => {
+      const shown = items.filter(
+        (it) =>
+          (!s.source || it.source === s.source) &&
+          (!q || (it.name + " " + it.description + " " + it.source + " " + it.path).toLowerCase().includes(q)),
+      );
+      return KINDS.map((k) => ({
+        ...k,
+        items: shown
+          .filter((it) => it.kind === k.id)
+          .sort((a, b) => (a.source === b.source ? a.name.localeCompare(b.name) : userFirst(a.source, b.source))),
+      }));
+    }, [items, s.source, q]);
+  }
+
+  const chevron = (open) =>
+    h(
+      "svg",
+      {
+        width: 12,
+        height: 12,
+        viewBox: "0 0 16 16",
+        "aria-hidden": true,
+        style: { flex: "none", transition: "transform 120ms", transform: open ? "rotate(90deg)" : "none" },
+      },
+      h("path", { d: "M6 4l4 4-4 4", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round" }),
+    );
+  const refreshIcon = h(
+    "svg",
+    { width: 16, height: 16, viewBox: "0 0 16 16", "aria-hidden": true },
+    h("path", {
+      d: "M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 1.5,
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+    }),
+  );
+
+  /** A sidebar row in the host's own navigation-item markup, as Messages draws chats. */
+  function NavRow({ item, selected }) {
+    return h(
+      "button",
+      {
+        type: "button",
+        className: "navigation-item",
+        "data-buzz-ui": "",
+        "data-variant": "row",
+        "data-selected": selected || undefined,
+        "aria-current": selected ? "page" : undefined,
+        title: item.description ? item.name + "\n" + item.description : item.name,
+        onClick: () => update({ selected: item.id }),
+      },
+      h("span", { className: "navigation-item-label" }, item.name),
+      item.source !== "User" &&
+        h(
+          "span",
+          {
+            className: "navigation-item-trailing",
+            style: { maxWidth: "45%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 11 },
+          },
+          item.kind === "plugin" ? (item.plugin.enabled ? "" : "off") : item.source,
+        ),
+    );
+  }
+
+  const inputStyle = {
+    width: "100%",
+    boxSizing: "border-box",
+    padding: "5px 10px",
+    borderRadius: "var(--radius-control, 8px)",
+    border: "1px solid var(--border-standard)",
+    background: "var(--surface-inset)",
+    color: "var(--text-primary)",
+    fontSize: 13,
+  };
+
+  function Sidebar() {
+    const s = useLoaded();
+    const sections = useSections(s);
+    const searching = !!s.query.trim();
+    const sources = useMemo(() => [...new Set((s.data.items || []).map((it) => it.source))].sort(userFirst), [s.data.items]);
+    const busy = s.data.status === "loading" || s.data.status === "refreshing";
+
+    let body;
+    if (s.data.status === "loading" || s.data.status === "idle") body = h("p", { style: { ...muted, padding: "8px" } }, "Reading ~/.claude…");
+    else if (s.data.status === "error") body = h("p", { style: { ...muted, padding: "8px" } }, "Couldn't read Claude's files: " + s.data.error);
+    else {
+      const visible = sections.filter((sec) => sec.items.length > 0 || (!searching && !s.source));
+      body =
+        visible.length === 0
+          ? h("p", { style: { ...muted, padding: "8px" } }, "Nothing matches.")
+          : visible.map((sec, i) => {
+              const open = searching || !s.collapsed[sec.id];
+              return h(
+                "section",
+                { key: sec.id, className: "navigation-section", "data-buzz-ui": "", style: { marginTop: i ? 12 : 0 } },
+                h(
+                  "div",
+                  { className: "navigation-section-heading", style: { minHeight: 28, padding: "0 6px 0 8px" } },
+                  h(
+                    "div",
+                    { className: "navigation-section-heading-label" },
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        "aria-expanded": open,
+                        disabled: searching,
+                        onClick: () => update((st) => ({ collapsed: { ...st.collapsed, [sec.id]: !st.collapsed[sec.id] } })),
+                        style: {
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 4,
+                          flex: 1,
+                          minWidth: 0,
+                          padding: 0,
+                          border: 0,
+                          background: "transparent",
+                          color: "var(--text-subtle)",
+                          font: "inherit",
+                          fontSize: 13,
+                          cursor: searching ? "default" : "pointer",
+                          textAlign: "left",
+                        },
+                      },
+                      h("span", { className: "navigation-section-label", style: { margin: 0, fontWeight: "inherit" } }, sec.label),
+                      chevron(open),
+                      h("span", { style: { marginInlineStart: "auto", fontSize: 12, color: "var(--text-metadata)" } }, String(sec.items.length)),
+                    ),
+                  ),
+                ),
+                open &&
+                  h(
+                    "div",
+                    { className: "navigation-section-rows" },
+                    sec.items.length === 0
+                      ? h("p", { style: { ...muted, padding: "2px 8px 4px" } }, "None found.")
+                      : sec.items.map((it) => h(NavRow, { key: it.id, item: it, selected: it.id === s.selected })),
+                  ),
+              );
+            });
+    }
+
+    return h(
+      "aside",
+      {
+        "aria-label": "Claude config sidebar",
+        style: {
+          // The host's slot wrappers are display: contents, so this is the
+          // sidebar track's flex child: fill it, whatever the content's width.
+          flex: "1 1 0%",
+          width: "100%",
+          alignSelf: "stretch",
+          height: "100%",
+          minWidth: 0,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+          overflow: "hidden",
+          paddingInline: "var(--space-2, 8px)",
+          boxSizing: "border-box",
+        },
+      },
+      h(
+        "div",
+        { className: "buzz-sidebar-navigation" },
+        h(
+          "div",
+          { style: { flex: "none", display: "grid", gap: 8, padding: "var(--space-3, 12px) 0" } },
+          h(
+            "div",
+            { style: { display: "flex", alignItems: "center", gap: 4, padding: "0 0 0 8px" } },
+            h("h2", { style: { margin: 0, flex: 1, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" } }, "Claude config"),
+            h(
+              "button",
+              {
+                type: "button",
+                "data-icon-variant": "ghost",
+                onClick: load,
+                disabled: busy,
+                "aria-label": busy ? "Refreshing" : "Refresh",
+                title: busy ? "Refreshing…" : "Refresh",
+                style: {
+                  display: "grid",
+                  placeItems: "center",
+                  width: 28,
+                  height: 28,
+                  border: 0,
+                  borderRadius: "var(--radius-control, 6px)",
+                  background: "transparent",
+                  color: "var(--text-subtle)",
+                  cursor: busy ? "default" : "pointer",
+                  opacity: busy ? 0.5 : 1,
+                },
+              },
+              refreshIcon,
+            ),
+          ),
+          h(
+            "div",
+            { style: { display: "grid", gap: 6 } },
+            h("input", {
+              type: "search",
+              value: s.query,
+              placeholder: "Search names, descriptions, paths",
+              "aria-label": "Search Claude config",
+              onChange: (e) => update({ query: e.target.value }),
+              style: inputStyle,
+            }),
+            sources.length > 1 &&
+              h(
+                "select",
+                {
+                  value: s.source,
+                  onChange: (e) => update({ source: e.target.value }),
+                  "aria-label": "Source",
+                  style: { ...inputStyle, padding: "4px 8px", fontSize: 12 },
+                },
+                h("option", { value: "" }, "All sources"),
+                sources.map((src) => h("option", { key: src, value: src }, src)),
+              ),
+          ),
+        ),
+        h(
+          "div",
+          {
+            style: {
+              flex: 1,
+              minHeight: 0,
+              overflowY: "auto",
+              scrollbarWidth: "thin",
+              paddingBlock: "var(--space-1, 4px) var(--space-6, 24px)",
+              display: "flex",
+              flexDirection: "column",
+            },
+          },
+          body,
+        ),
+      ),
+    );
+  }
+
   function Row({ item, active, onClick }) {
     const [hover, setHover] = useState(false);
     return h(
@@ -617,13 +901,7 @@ export function apply(ctx) {
           minWidth: 0,
         },
       },
-      h(
-        "span",
-        { style: { display: "flex", gap: 6, alignItems: "baseline", minWidth: 0 } },
-        h("span", { style: { fontWeight: 600, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, item.name),
-        item.kind === "plugin" &&
-          h("span", { style: { fontSize: 11, color: item.plugin.enabled ? "var(--text-secondary)" : "var(--text-tertiary)" } }, item.plugin.enabled ? "enabled" : "off"),
-      ),
+      h("span", { style: { fontWeight: 600, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, item.name),
       item.description &&
         h(
           "span",
@@ -635,7 +913,6 @@ export function apply(ctx) {
               display: "-webkit-box",
               WebkitLineClamp: 2,
               WebkitBoxOrient: "vertical",
-              fontFamily: item.kind === "hook" || item.kind === "mcp" ? "var(--font-mono, ui-monospace, monospace)" : undefined,
               wordBreak: "break-word",
             },
           },
@@ -644,184 +921,42 @@ export function apply(ctx) {
     );
   }
 
-  function Page() {
-    const [data, setData] = useState({ status: "loading" });
-    const [kind, setKind] = useState("skill");
-    const [source, setSource] = useState("");
-    const [query, setQuery] = useState("");
-    const [selected, setSelected] = useState(null);
-    const [wide, setWide] = useState(true);
-    const [node, setNode] = useState(null);
-
-    const load = useCallback(() => {
-      setData((d) => ({ ...d, status: d.items ? "refreshing" : "loading" }));
-      scan(host)
-        .then((r) => setData({ status: "ready", ...r }))
-        .catch((e) => setData({ status: "error", error: String(e && e.message ? e.message : e) }));
-    }, []);
-    useEffect(load, [load]);
-
-    useEffect(() => {
-      if (!node || typeof ResizeObserver === "undefined") return;
-      const ro = new ResizeObserver(([e]) => setWide(e.contentRect.width >= 760));
-      ro.observe(node);
-      return () => ro.disconnect();
-    }, [node]);
-
-    const items = data.items || [];
-    const byKind = useMemo(() => {
-      const m = {};
-      for (const it of items) m[it.kind] = (m[it.kind] || 0) + 1;
-      return m;
-    }, [items]);
-    const sources = useMemo(() => {
-      const s = new Set(items.filter((it) => it.kind === kind).map((it) => it.source));
-      return [...s].sort((a, b) => (a.startsWith("User") ? -1 : b.startsWith("User") ? 1 : a.localeCompare(b)));
-    }, [items, kind]);
-    const q = query.trim().toLowerCase();
-    const shown = useMemo(
-      () =>
-        items.filter(
-          (it) =>
-            (q ? true : it.kind === kind) &&
-            (!source || it.source === source) &&
-            (!q || (it.name + " " + it.description + " " + it.source + " " + it.path).toLowerCase().includes(q)),
-        ),
-      [items, kind, source, q],
-    );
-    const groups = useMemo(() => {
-      const m = new Map();
-      for (const it of shown) {
-        const key = q ? (KINDS.find((k) => k.id === it.kind) || {}).label + " · " + it.source : it.source;
-        if (!m.has(key)) m.set(key, []);
-        m.get(key).push(it);
-      }
-      for (const list of m.values()) list.sort((a, b) => a.name.localeCompare(b.name));
-      return [...m.entries()].sort(([a], [b]) => (a.startsWith("User") ? -1 : b.startsWith("User") ? 1 : a.localeCompare(b)));
-    }, [shown, q]);
-    const current = selected && items.find((it) => it.id === selected);
-
-    const header = h(
-      "div",
-      { style: { display: "grid", gap: 10 } },
-      h(
-        "div",
-        { style: { display: "flex", alignItems: "center", gap: 8 } },
-        h("h1", { style: { margin: 0, flex: 1, fontSize: 20 } }, "Claude config"),
-        h(
-          "button",
-          { type: "button", onClick: load, style: chip(false), disabled: data.status === "loading" || data.status === "refreshing" },
-          data.status === "refreshing" ? "Refreshing…" : "Refresh",
-        ),
-      ),
-      h("input", {
-        type: "search",
-        value: query,
-        placeholder: "Search everything: names, descriptions, paths",
-        onChange: (e) => setQuery(e.target.value),
-        style: {
-          width: "100%",
-          boxSizing: "border-box",
-          padding: "6px 10px",
-          borderRadius: 8,
-          border: "1px solid var(--border-standard)",
-          background: "var(--surface-inset)",
-          color: "var(--text-primary)",
-          fontSize: 13,
-        },
-      }),
-      !q &&
-        h(
-          "div",
-          { role: "tablist", style: { display: "flex", flexWrap: "wrap", gap: 6 } },
-          KINDS.map((k) =>
-            h(
-              "button",
-              {
-                key: k.id,
-                type: "button",
-                role: "tab",
-                "aria-selected": kind === k.id,
-                style: chip(kind === k.id),
-                onClick: () => {
-                  setKind(k.id);
-                  setSource("");
-                },
-              },
-              `${k.label} ${byKind[k.id] || 0}`,
-            ),
-          ),
-        ),
-      !q &&
-        sources.length > 1 &&
-        h(
-          "select",
-          {
-            value: source,
-            onChange: (e) => setSource(e.target.value),
-            "aria-label": "Source",
-            style: {
-              justifySelf: "start",
-              padding: "4px 8px",
-              borderRadius: 6,
-              border: "1px solid var(--border-standard)",
-              background: "var(--surface-inset)",
-              color: "var(--text-primary)",
-              fontSize: 12,
-            },
-          },
-          h("option", { value: "" }, "All sources"),
-          sources.map((s) => h("option", { key: s, value: s }, s)),
-        ),
-    );
-
-    let listBody;
-    if (data.status === "loading") listBody = h("p", { style: muted }, "Reading ~/.claude…");
-    else if (data.status === "error") listBody = h("p", { style: muted }, "Couldn't read Claude's files: " + data.error);
-    else if (groups.length === 0) listBody = h("p", { style: muted }, q ? "Nothing matches." : "None found.");
-    else
-      listBody = groups.map(([g, list]) =>
-        h(
-          "div",
-          { key: g, style: { display: "grid", gap: 2 } },
-          h(
-            "p",
-            { style: { ...muted, fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.04em", padding: "8px 8px 2px" } },
-            `${g} (${list.length})`,
-          ),
-          list.map((it) => h(Row, { key: it.id, item: it, active: it.id === selected, onClick: () => setSelected(it.id) })),
-        ),
-      );
-
-    const selectFilter = ({ kind: k, source: s }) => {
-      setQuery("");
-      setKind(k);
-      setSource(s);
-      if (!wide) setSelected(null);
-    };
-    const reader = current
-      ? h(Reader, { item: current, items, home: data.home, onBack: wide ? null : () => setSelected(null), onSelect: selectFilter })
-      : h("p", { style: muted }, "Pick an item to see its file.");
-
-    const pad = "var(--space-panel-inset, 16px)";
-    const scroll = { overflowY: "auto", minHeight: 0, minWidth: 0 };
-    if (!wide) {
-      return h(
-        "div",
-        { ref: setNode, style: { height: "100%", ...scroll, padding: pad, display: "grid", gap: 12, alignContent: "start" } },
-        current ? reader : [h("div", { key: "h" }, header), h("div", { key: "l", style: { display: "grid", gap: 4 } }, listBody)],
-      );
-    }
+  /** With nothing picked: what's there, per kind. Also the way in when the
+   * window is too narrow for the sidebar. */
+  function Overview({ s }) {
+    const sections = useSections(s);
+    if (s.data.status === "loading" || s.data.status === "idle") return h("p", { style: muted }, "Reading ~/.claude…");
+    if (s.data.status === "error") return h("p", { style: muted }, "Couldn't read Claude's files: " + s.data.error);
     return h(
       "div",
-      { ref: setNode, style: { height: "100%", display: "flex", minHeight: 0 } },
-      h(
-        "div",
-        { style: { width: "38%", minWidth: 280, maxWidth: 440, display: "flex", flexDirection: "column", borderRight: "1px solid var(--border-standard)", minHeight: 0 } },
-        h("div", { style: { padding: pad, paddingBottom: 8 } }, header),
-        h("div", { style: { ...scroll, flex: 1, padding: "0 8px 16px", display: "grid", gap: 4, alignContent: "start" } }, listBody),
-      ),
-      h("div", { style: { ...scroll, flex: 1, padding: pad } }, reader),
+      { style: { display: "grid", gap: 16, alignContent: "start" } },
+      h("h1", { style: { margin: 0, fontSize: 20 } }, "Claude config"),
+      h("p", { style: muted }, "What Claude Code loads on this computer. Pick an item in the sidebar to see its file."),
+      sections
+        .filter((sec) => sec.items.length > 0)
+        .map((sec) =>
+          h(
+            "section",
+            { key: sec.id, style: { display: "grid", gap: 2 } },
+            h("h2", { style: { margin: "0 0 4px", fontSize: 14 } }, `${sec.label} (${sec.items.length})`),
+            sec.items.map((it) => h(Row, { key: it.id, item: it, onClick: () => update({ selected: it.id }) })),
+          ),
+        ),
+    );
+  }
+
+  function Page() {
+    const s = useLoaded();
+    const items = s.data.items || [];
+    const current = s.selected && items.find((it) => it.id === s.selected);
+    const onSelect = ({ kind, source }) =>
+      update((st) => ({ query: "", source, collapsed: { ...st.collapsed, [kind]: false } }));
+    return h(
+      "div",
+      { style: { height: "100%", overflowY: "auto", minHeight: 0, minWidth: 0, padding: "var(--space-panel-inset, 16px)", boxSizing: "border-box" } },
+      current
+        ? h(Reader, { item: current, items, home: s.data.home, onBack: () => update({ selected: null }), onSelect })
+        : h(Overview, { s }),
     );
   }
 
@@ -832,5 +967,6 @@ export function apply(ctx) {
     placement: "dock",
     icon: ICON,
     component: Page,
+    sidebar: Sidebar,
   });
 }
