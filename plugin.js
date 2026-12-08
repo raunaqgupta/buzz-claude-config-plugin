@@ -712,7 +712,7 @@ export function apply(ctx) {
     fontSize: 13,
   };
 
-  function Sidebar({ children }) {
+  function Sidebar() {
     const s = useLoaded();
     const sections = useSections(s);
     const searching = !!s.query.trim();
@@ -805,7 +805,6 @@ export function apply(ctx) {
         h(
           "div",
           { style: { flex: "none", display: "grid", gap: 8, padding: "var(--space-3, 12px) 0 var(--space-2, 8px)" } },
-          children && h("div", null, children),
           h(
             "div",
             { style: { display: "flex", alignItems: "center", gap: 4, padding: "0 4px 0 8px" } },
