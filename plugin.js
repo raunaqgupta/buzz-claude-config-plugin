@@ -784,6 +784,11 @@ export function apply(ctx) {
       {
         "aria-label": "Claude config sidebar",
         style: {
+          // The host's slot wrappers are display: contents, so this is the
+          // sidebar track's flex child: fill it, whatever the content's width.
+          flex: "1 1 0%",
+          width: "100%",
+          alignSelf: "stretch",
           height: "100%",
           minWidth: 0,
           minHeight: 0,
