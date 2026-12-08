@@ -1,0 +1,12 @@
+{
+  "id": "raunaq.claude-config",
+  "name": "Claude config",
+  "apiVersion": 1,
+  "description": "A page that lists the skills, hooks, agents, commands, MCP servers, plugins, instructions and settings Claude Code uses on this computer, and shows each file.",
+  "discovery": {
+    "category": "productivity"
+  },
+  "host": {
+    "files": true
+  }
+}
